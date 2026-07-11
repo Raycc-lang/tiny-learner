@@ -31,9 +31,10 @@ git clone <repo-url> && cd tiny-learner
 python3 examples/01_fit_a_line.py          # 拟合直线（对应第一、二篇）
 python3 examples/02_quadratic_and_plane.py # 二次函数与平面（第二、三篇）
 python3 examples/03_iris.py                # 用自己的引擎训练神经网络分类鸢尾花
+python3 examples/04_engines_benchmark.py   # 三个自动微分引擎的对比与基准测试
 ```
 
-要求 Python ≥ 3.10，无需安装任何东西。
+要求 Python ≥ 3.10，无需安装任何东西（可选装 numpy 以启用第三个引擎：`pip install numpy`）。
 
 求梯度的最小示例：
 
@@ -54,12 +55,36 @@ print(grad)  # [7.0]
 | `tiny_learner/loss.py` | L2 损失、小批量采样 | [（一）核心优化机制](https://raycc.org/jekyll/update/2025/05/22/core-optimization.html)、[（四）优化器](https://raycc.org/jekyll/update/2025/06/19/optimizer.html) |
 | `tiny_learner/optimizers.py` | 梯度下降构建器、动量、RMSProp、Adam | [（二）梯度下降](https://raycc.org/jekyll/update/2025/05/25/gradient-descent.html)、[（四）优化器](https://raycc.org/jekyll/update/2025/06/19/optimizer.html) |
 | `tiny_learner/network.py` | ReLU 层、k 层网络、He 初始化、Block 组合 | 系列后续文章（尚未发布） |
+| `tiny_learner/engines/` | 三个可互换的自动微分引擎（见下） | 系列番外"自动微分 2.0"（尚未发布） |
+
+## 三个引擎，可互换
+
+自动微分有三个实现，暴露相同的运算接口（`nabla`、`tadd`、`tmul`、`tsum`、`dot`……），
+可以喂给同一套优化器：
+
+| 引擎 | 计算图节点 | 元素计算 | 依赖 |
+|---|---|---|---|
+| `system_a`（默认，即 dual.py + tensor.py） | 标量 | Python | 无 |
+| `system_b` | **整个张量** | Python | 无 |
+| `system_b_numpy` | 整个张量 | NumPy（C） | numpy（可选） |
+
+```python
+from tiny_learner.engines import get_engine, make_adam_gd
+
+engine = get_engine("system_b")          # 或 "system_a" / "system_b_numpy"
+adam = make_adam_gd(engine)              # 同一个优化器工厂，任何引擎都能用
+```
+
+`examples/04_engines_benchmark.py` 在相同任务上实测三者。一个诚实的结果：小任务上
+System A 反而最快（张量节点有管理开销）；在 30×30 的任务上，"张量级图"本身带来约
+1.6× 提速，而向量化带来约 **300×**——深度学习框架的速度是"结构 + 向量化"两层
+叠出来的，且贡献极不成比例。
 
 ## 测试
 
 ```bash
 pip install pytest
-python3 -m pytest tests/ -q     # 21 passed
+python3 -m pytest tests/ -q     # 30 passed（numpy 未安装时自动跳过 numpy 引擎的用例）
 ```
 
 部分测试直接锚定系列文章中的手算例子。例如自动微分一文手工推导了

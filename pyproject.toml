@@ -10,6 +10,7 @@ keywords = ["autodiff", "deep-learning", "education", "the-little-learner"]
 
 [project.optional-dependencies]
 test = ["pytest"]
+numpy = ["numpy"]
 
 [build-system]
 requires = ["setuptools>=61"]
