@@ -1,0 +1,19 @@
+[project]
+name = "tiny-learner"
+version = "0.1.0"
+description = "A tiny, readable deep-learning stack built from scratch in pure Python: reverse-mode autodiff, tensor ops, optimizers, and a small neural network. Companion code for the 零基础深度学习 (The Tiny Learner) blog series."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Ray" }]
+keywords = ["autodiff", "deep-learning", "education", "the-little-learner"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["tiny_learner"]
