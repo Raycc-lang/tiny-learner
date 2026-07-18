@@ -96,12 +96,20 @@ def apply_k(d: Tensor, z: NonDualTensor, sigma: dict) -> None:
             apply_k(di, zi, sigma)
 
 
-def get_grad(y: Dual, wrt: list[Dual]) -> list[NonDualTensor]:
+def apply_result_gradient(y: Tensor | list, sigma: dict) -> None:
+    """Seed every differentiable result, ignoring constants."""
+    if is_dual(y):
+        apply_k(y, ones_like(y), sigma)
+    elif isinstance(y, list):
+        for item in y:
+            apply_result_gradient(item, sigma)
+
+
+def get_grad(y: Tensor | list, wrt: list[Dual]) -> list[NonDualTensor]:
     """Compute the gradient of ``y`` with respect to each parameter in ``wrt``."""
     sigma: dict = {}
-    z = ones_like(y)
-    apply_k(y, z, sigma)
-    return [sigma[w.id] for w in wrt]
+    apply_result_gradient(y, sigma)
+    return [sigma.get(w.id, zeros_like(w)) for w in wrt]
 
 
 def truncated_dual(d: Tensor) -> Dual:
@@ -280,12 +288,26 @@ def desc_nabla(
         return desc_nabla_u(g, n, t, m, u, z)
     elif of_rank(m, u):
         return desc_nabla_t(g, n, t, m, u, z)
-    elif len(t) == len(u):
-        return tmap2(g, t, u, z)
     elif rank_greater(t, u):
         return desc_nabla_t(g, n, t, m, u, z)
-    else:
+    elif rank_greater(u, t):
         return desc_nabla_u(g, n, t, m, u, z)
+    elif len(t) == len(u):
+        return tmap2(g, t, u, z)
+    elif len(t) == 1:
+        zs: NonDualTensor = z if not is_scalar(z) else [z] * len(u)
+        results = [g(t[0], ui, zi) for ui, zi in zip(u, zs)]
+        gt = [reduce(add_rho, [gi for gi, _ in results])]
+        gu = [ui for _, ui in results]
+        return gt, gu
+    elif len(u) == 1:
+        zs = z if not is_scalar(z) else [z] * len(t)
+        results = [g(ti, u[0], zi) for ti, zi in zip(t, zs)]
+        gt = [gi for gi, _ in results]
+        gu = [reduce(add_rho, [ui for _, ui in results])]
+        return gt, gu
+    else:
+        raise ValueError(f"Cannot broadcast shapes {shape(t)} and {shape(u)}")
 
 
 def desc_rho(
@@ -295,12 +317,18 @@ def desc_rho(
         return [g(t, u[i]) for i in range(len(u))]
     elif of_rank(m, u):
         return [g(t[i], u) for i in range(len(t))]
-    elif len(t) == len(u):
-        return [g(t[i], u[i]) for i in range(len(t))]
     elif rank_greater(t, u):
         return [g(t[i], u) for i in range(len(t))]
-    else:
+    elif rank_greater(u, t):
         return [g(t, u[i]) for i in range(len(u))]
+    elif len(t) == len(u):
+        return [g(t[i], u[i]) for i in range(len(t))]
+    elif len(t) == 1:
+        return [g(t[0], ui) for ui in u]
+    elif len(u) == 1:
+        return [g(ti, u[0]) for ti in t]
+    else:
+        raise ValueError(f"Cannot broadcast shapes {shape(t)} and {shape(u)}")
 
 
 def ext2_rho(f: Callable, n: int, m: int) -> Callable:
@@ -376,7 +404,12 @@ tsum = ext1(sum_1, 1)
 
 
 def dot(t: Tensor, u: Tensor) -> Tensor:
-    """Dot product: elementwise multiply then sum."""
+    """Dot product, requiring equal final dimensions."""
+    t_shape, u_shape = shape(get_r(t)), shape(get_r(u))
+    if not t_shape or not u_shape or t_shape[-1] != u_shape[-1]:
+        raise ValueError(
+            f"dot requires equal final dimensions, got {t_shape} and {u_shape}"
+        )
     return tsum(tmul(t, u))
 
 

@@ -91,14 +91,13 @@ def get_k(d: Tensor) -> Callable:
 
 def end_of_chain(d: Dual, z: FlatTensor, sigma: dict) -> None:
     """Accumulate gradient ``z`` at a leaf node."""
-    if d.id not in sigma:
-        sigma[d.id] = np.zeros_like(d.r.data)
-    sigma[d.id] += z.data
+    current_grad = sigma.get(d.id, np.zeros_like(d.r.data, dtype=float))
+    sigma[d.id] = current_grad + z.data
 
 
 def zeros_like(d: Tensor) -> FlatTensor:
     r = get_r(d)
-    return FlatTensor(np.zeros_like(r.data))
+    return FlatTensor(np.zeros_like(r.data, dtype=float))
 
 
 def ones_like(d: Tensor) -> FlatTensor:
@@ -106,11 +105,22 @@ def ones_like(d: Tensor) -> FlatTensor:
     return FlatTensor(np.ones_like(r.data))
 
 
-def get_grad(y: Dual, wrt: list[Dual]) -> list[np.ndarray]:
+def apply_result_gradient(y: Tensor | list, sigma: dict) -> None:
+    """Seed every differentiable result, ignoring constants."""
+    if is_dual(y):
+        get_k(y)(y, ones_like(y), sigma)
+    elif isinstance(y, list):
+        for item in y:
+            apply_result_gradient(item, sigma)
+
+
+def get_grad(y: Tensor | list, wrt: list[Dual]) -> list[np.ndarray]:
     """Compute the gradient of ``y`` with respect to each parameter in ``wrt``."""
     sigma: dict = {}
-    get_k(y)(y, ones_like(y), sigma)
-    return [sigma.get(d.id, np.zeros_like(d.r.data)) for d in wrt]
+    apply_result_gradient(y, sigma)
+    return [
+        sigma.get(d.id, np.zeros_like(d.r.data, dtype=float)) for d in wrt
+    ]
 
 
 def nabla(f: Callable, theta: list[Tensor]) -> list[np.ndarray]:
@@ -187,7 +197,12 @@ tlog = make_primitive(lambda a: np.log(a), lambda a, grad: (grad / a,))
 # --- Higher-level operations ---
 
 def dot(a: Tensor, b: Tensor) -> Tensor:
-    """Dot product: elementwise multiply then sum along the last axis."""
+    """Dot product, requiring equal final dimensions."""
+    a_shape, b_shape = get_r(a).shape, get_r(b).shape
+    if not a_shape or not b_shape or a_shape[-1] != b_shape[-1]:
+        raise ValueError(
+            f"dot requires equal final dimensions, got {a_shape} and {b_shape}"
+        )
     return tsum(tmul(a, b))
 
 

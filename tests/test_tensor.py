@@ -3,6 +3,8 @@
 import os
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tiny_learner import (
@@ -33,11 +35,18 @@ def test_broadcast_scalar_over_vector():
 
 
 def test_broadcast_vector_over_matrix():
-    # NOTE: tiny-learner's ext2 zips row-wise when the outer lengths match,
-    # rather than numpy-style column broadcasting. With equal outer length (2),
-    # element i of the vector is added to row i of the matrix.
+    # A vector aligns with the trailing dimension, as in NumPy broadcasting.
     result = tadd([1.0, 2.0], [[1.0, 1.0], [2.0, 2.0]])
-    assert result == [[2.0, 2.0], [4.0, 4.0]]
+    assert result == [[2.0, 3.0], [3.0, 4.0]]
+
+
+def test_broadcast_dimension_of_length_one():
+    assert tadd([1.0], [2.0, 3.0]) == [3.0, 4.0]
+
+
+def test_incompatible_shapes_raise():
+    with pytest.raises(ValueError, match="Cannot broadcast shapes"):
+        tadd([1.0, 2.0, 3.0], [4.0, 5.0])
 
 
 def test_tsum_reduces_rank():
@@ -51,6 +60,9 @@ def test_tsum_reduces_rank():
 
 def test_dot():
     assert dot([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]) == 32.0
+
+    with pytest.raises(ValueError, match="dot requires equal final dimensions"):
+        dot([1.0, 2.0, 3.0], [4.0, 5.0])
 
 
 def test_star_matrix_vector():

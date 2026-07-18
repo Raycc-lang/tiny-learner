@@ -33,6 +33,14 @@ def scalar(engine, x):
     return float(r)
 
 
+def plain(engine, x):
+    """Read nested Python values out of any engine tensor."""
+    r = engine.get_r(x)
+    if hasattr(r, "data"):
+        return r.data.tolist()
+    return r
+
+
 @pytest.mark.parametrize("name", ENGINE_NAMES)
 def test_gradient_anchor(name):
     # d/dtheta0 (theta0**2 + 3*theta0) at 2.0 = 2*2 + 3 = 7.0
@@ -60,6 +68,76 @@ def test_broadcast_gradient(name):
 
     grad = e.nabla(f, [2.0])           # value of w is irrelevant to d/dw
     assert float(grad[0]) == pytest.approx(10.0)
+
+
+@pytest.mark.parametrize("name", ENGINE_NAMES)
+def test_vector_matrix_broadcast_parity(name):
+    e = load_engine(name)
+    matrix = [[1.0, 1.0], [2.0, 2.0]]
+
+    def f(theta):
+        result = e.tadd(theta[0], matrix)
+        return e.tsum(e.tsum(result))
+
+    result = e.tadd([1.0, 2.0], matrix)
+    assert plain(e, result) == [[2.0, 3.0], [3.0, 4.0]]
+    assert list(e.nabla(f, [[1.0, 2.0]])[0]) == pytest.approx([2.0, 2.0])
+
+
+@pytest.mark.parametrize("name", ENGINE_NAMES)
+def test_length_one_broadcast_gradient(name):
+    e = load_engine(name)
+
+    def f(theta):
+        return e.tsum(e.tadd(theta[0], [2.0, 3.0]))
+
+    assert list(e.nabla(f, [[1.0]])[0]) == pytest.approx([2.0])
+
+
+@pytest.mark.parametrize("name", ENGINE_NAMES)
+def test_unused_parameter_has_zero_gradient(name):
+    e = load_engine(name)
+    grad = e.nabla(lambda theta: e.tsqr(theta[0]), [2.0, 3.0])
+    assert float(grad[0]) == pytest.approx(4.0)
+    assert float(grad[1]) == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize("name", ENGINE_NAMES)
+def test_constant_objective_has_zero_gradient(name):
+    e = load_engine(name)
+    grad = e.nabla(lambda theta: 1.0, [2.0])
+    assert float(grad[0]) == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize("name", ENGINE_NAMES)
+def test_list_results_accumulate_gradient(name):
+    e = load_engine(name)
+
+    def f(theta):
+        return [e.tsqr(theta[0]), e.tmul(3.0, theta[0])]
+
+    grad = e.nabla(f, [2.0])
+    assert float(grad[0]) == pytest.approx(7.0)
+
+
+@pytest.mark.parametrize("name", ENGINE_NAMES)
+def test_list_containing_tensor_result(name):
+    e = load_engine(name)
+    grad = e.nabla(lambda theta: [e.tsqr(theta[0])], [[1.0, 2.0]])
+    assert list(grad[0]) == pytest.approx([2.0, 4.0])
+
+
+@pytest.mark.parametrize("name", ENGINE_NAMES)
+def test_invalid_dot_dimensions_raise(name):
+    e = load_engine(name)
+    with pytest.raises(ValueError, match="dot requires equal final dimensions"):
+        e.dot([1.0, 2.0, 3.0], [4.0, 5.0])
+
+
+def test_numpy_integer_parameter_allows_fractional_gradient():
+    e = load_engine("system_b_numpy")
+    grad = e.nabla(lambda theta: e.tmul(theta[0], 0.5), [1])
+    assert float(grad[0]) == pytest.approx(0.5)
 
 
 @pytest.mark.parametrize("name", ENGINE_NAMES)

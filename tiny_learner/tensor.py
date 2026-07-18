@@ -4,8 +4,10 @@ A ``Tensor`` is a scalar or a list of tensors. ``ext1``/``ext2`` lift scalar
 primitives to any rank: an op declared at base rank ``n`` (and ``m``) descends
 into higher-rank arguments via ``desc``, which encodes the broadcasting rules:
     - if one argument is already at its base rank, map the op over the other;
-    - if both have equal outer length, zip them elementwise;
-    - otherwise descend into whichever argument has the greater rank.
+    - descend through leading dimensions until the ranks match;
+    - zip equal dimensions, or broadcast dimensions of length one.
+
+These are the usual trailing-dimension broadcasting rules used by NumPy.
 """
 
 from collections.abc import Callable
@@ -85,12 +87,18 @@ def desc(g: Callable, n: int, t: Tensor, m: int, u: Tensor) -> Tensor:
         return tmap(lambda x: g(t, x), u)
     elif of_rank(m, u):
         return tmap(lambda x: g(x, u), t)
-    elif len(t) == len(u):
-        return tmap2(g, t, u)
     elif rank_greater(t, u):
         return tmap(lambda x: g(x, u), t)
-    else:
+    elif rank_greater(u, t):
         return tmap(lambda x: g(t, x), u)
+    elif len(t) == len(u):
+        return tmap2(g, t, u)
+    elif len(t) == 1:
+        return tmap(lambda x: g(t[0], x), u)
+    elif len(u) == 1:
+        return tmap(lambda x: g(x, u[0]), t)
+    else:
+        raise ValueError(f"Cannot broadcast shapes {shape(t)} and {shape(u)}")
 
 
 def ext2(f: Callable, n: int, m: int) -> Callable[[Tensor, Tensor], Any]:
@@ -139,7 +147,15 @@ def sum_1(t: list) -> Dual:
 
 tsum = ext1(sum_1, 1)
 
-dot = lambda t, u: tsum(tmul(t, u))
+
+def dot(t: Tensor, u: Tensor) -> Tensor:
+    """Dot product, requiring equal final dimensions."""
+    t_shape, u_shape = shape(t), shape(u)
+    if not t_shape or not u_shape or t_shape[-1] != u_shape[-1]:
+        raise ValueError(
+            f"dot requires equal final dimensions, got {t_shape} and {u_shape}"
+        )
+    return tsum(tmul(t, u))
 
 
 def star2_1(w: Tensor, t: Tensor) -> Tensor:
