@@ -22,7 +22,7 @@ series.
 ## Quick start
 
 ```bash
-git clone <repo-url> && cd tiny-learner
+git clone https://github.com/Raycc-lang/tiny-learner.git && cd tiny-learner
 
 python3 examples/01_fit_a_line.py          # fit a line (posts 1–2)
 python3 examples/02_quadratic_and_plane.py # quadratic & plane (posts 2–3)

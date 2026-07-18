@@ -19,7 +19,7 @@
 ## 快速开始
 
 ```bash
-git clone <repo-url> && cd tiny-learner
+git clone https://github.com/Raycc-lang/tiny-learner.git && cd tiny-learner
 
 python3 examples/01_fit_a_line.py          # 拟合直线（对应第一、二篇）
 python3 examples/02_quadratic_and_plane.py # 二次函数与平面（第二、三篇）
